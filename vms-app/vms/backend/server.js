@@ -8,17 +8,26 @@ const { seedHostsIfEmpty } = require('./seed');
 
 const app = express();
 const server = http.createServer(app);
+
 const origin = process.env.CLIENT_ORIGIN
-  ? [...process.env.CLIENT_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean), /^http:\/\/(localhost|127\.0\.0\.1):\d+$/]
+  ? [
+      ...process.env.CLIENT_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean),
+      /^http:\/\/(localhost|127\.0\.0\.1):\d+$/,
+    ]
   : '*';
-const io = new Server(server, { cors: { origin } });
+
+const io = new Server(server, {
+  cors: { origin },
+});
 
 app.use(cors({ origin, credentials: true }));
 app.use(express.json());
 app.set('io', io);
+
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 app.use('/api/hosts', require('./routes/hostRoutes'));
 app.use('/api', require('./routes/visitRoutes'));
+
 app.use((req, res) => res.status(404).json({ message: 'Route not found' }));
 app.use((err, req, res, next) => {
   console.error('Request error:', err.message);
@@ -32,17 +41,25 @@ mongoose
   .then(async () => {
     console.log('MongoDB connected');
     await seedHostsIfEmpty();
-    const port = Number(process.env.PORT) || 5000;
-    server.listen(port, () => console.log(`Server running on port ${port}`));
 
-    const shutdown = () => {
-      io.close();
-      server.closeAllConnections?.();
-      server.close(() => process.exit(0));
-      setTimeout(() => process.exit(0), 500).unref();
-    };
-    process.once('SIGINT', shutdown);
-    process.once('SIGTERM', shutdown);
-    process.once('SIGUSR2', shutdown);
+    if (!process.env.VERCEL) {
+      const port = Number(process.env.PORT) || 5000;
+      server.listen(port, () => console.log(`Server running on port ${port}`));
+
+      const shutdown = () => {
+        io.close();
+        server.closeAllConnections?.();
+        server.close(() => process.exit(0));
+        setTimeout(() => process.exit(0), 500).unref();
+      };
+
+      process.once('SIGINT', shutdown);
+      process.once('SIGTERM', shutdown);
+      process.once('SIGUSR2', shutdown);
+    }
   })
-  .catch((e) => { console.error('MongoDB connection failed:', e.message); process.exit(1); });
+  .catch((e) => {
+    console.error('MongoDB connection failed:', e.message);
+  });
+
+module.exports = app;
